@@ -45,9 +45,54 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function() {
     "use strict";
 
-    const VERSION = "1.0.0";
-    const GIT_HASH = "f4e216f";
-    const BUILD_TIME = "2026-11-11 05:12:29 UTC";
+    const VERSION = "1.0.1";
+    const GIT_HASH = "8a26b1c";
+    const BUILD_TIME = "2026-11-13 20:18:54 UTC";
+
+    /**
+     * Unwraps player input across Say, Do, and Story modes in AI Dungeon.
+     * Supports:
+     * - 2nd-person Do/Say (e.g. "> You /cmd.", "> You say, '/cmd'")
+     * - 3rd-person Do/Say with single/multi-word character names (e.g. "> Jonathon /cmd.", "> Jonathan GrandCox says, '/cmd'")
+     * - Multiplayer actor prefixes (e.g. "> PlayerOne /cmd.")
+     * - Authoring mode & prompt-wrapper prefixes (e.g. "> [AI, polish...] Author as Jonathon /cmd")
+     * - Trailing punctuation cleaning (.!?,;:)) while preserving option flags like -?
+     *
+     * @param {string} input Raw input string
+     * @returns {string} Unwrapped command line string
+     */
+    function unwrapCommandInput(input) {
+        if (!input || typeof input !== "string") return "";
+
+        let str = input.trim();
+
+        // 1. Dialogue wrapper unpacking (Say mode: 2nd person, 3rd person, multiplayer, or authoring prefix)
+        // Matches: > You say, "..." / Jonathon asks, "..." / > [AI...] Author as X says, "..."
+        const sayMatch = str.match(/(?:^|\n)(?:>\s*)?(?:[^\n"“]+?)\s*(?:says?|asks?|exclaims?|shouts?),?\s*["“]([\s\S]*?)["”][\s.!?]*$/i);
+        if (sayMatch) {
+            str = sayMatch[1].trim();
+        } else {
+            // 2. Action prefix unpacking (Do mode: e.g. "> You /cmd", "> Jonathon /cmd", "> [AI...] Author as Jonathon /cmd")
+            // When input starts with ">", unwrap the actor prefix (which can be any character name / prompt wrapper before the slash command)
+            const doMatchWithGt = str.match(/^(?:>\s*)(?:[^\n/]+?\s+)?(\/[a-zA-Z][a-zA-Z0-9_-]*(?:[\s\S]*?)?)[.!?,;:)]*$/i);
+            if (doMatchWithGt) {
+                str = doMatchWithGt[1].trim();
+            } else {
+                // Story mode or raw input without ">": allow optional bracketed AI instructions, "Author as...", or "You:"
+                const doMatchRaw = str.match(/^(?:(?:\[[^\]]*\]\s*)*(?:Author\s+as\s+[^\n/]+?\s+)?|(?:You:?\s+))?(\/[a-zA-Z][a-zA-Z0-9_-]*(?:[\s\S]*?)?)[.!?,;:)]*$/i);
+                if (doMatchRaw) {
+                    str = doMatchRaw[1].trim();
+                }
+            }
+        }
+
+        // 3. Clean trailing speech/sentence punctuation at end of command (preserving -? and closing quotes)
+        if (str !== "-?" && str !== "--?") {
+            str = str.replace(/(?<=\S)[.!?,;:)]+$/, "");
+        }
+
+        return str;
+    }
 
     /**
      * Tokenizes a command line string respecting single/double/smart quotes,
@@ -59,21 +104,7 @@
     function tokenize(input) {
         if (!input || typeof input !== "string") return [];
 
-        let str = input.trim();
-        // 1. Dialogue wrapper unpacking (Say mode: e.g. > You say, "..." or Joe says, "...")
-        const sayMatch = str.match(/(?:^|\n)(?:>\s*)?(?:You|[A-Za-z0-9_]+)\s*(?:says?|asks?|exclaims?|shouts?),?\s*["“]([\s\S]*?)["”][\s.!?]*$/i);
-        if (sayMatch) {
-            str = sayMatch[1].trim();
-        }
-        // 2. Action prefix unpacking (Do mode: e.g. "> You /cmd" or "You /cmd" or "> You: /cmd")
-        const doMatch = str.match(/^(?:>\s*)?(?:You:?\s+)?(\/[\s\S]*)/i);
-        if (doMatch) {
-            str = doMatch[1].trim();
-        }
-        // 3. Clean trailing speech/sentence punctuation at end of command (preserving -? and closing quotes)
-        if (str !== "-?" && str !== "--?") {
-            str = str.replace(/(?<=\S)[.!?,;:)]+$/, "");
-        }
+        const str = unwrapCommandInput(input);
 
         const tokens = [];
         const tokenRegex = /"([^"]*)"|'([^']*)'|“([^”]*?)”|‘([^’]*?)’|(\S+)/g;
@@ -401,24 +432,10 @@
                 return { matched: false, text: input };
             }
 
-            let str = input.trim();
-            // 1. Dialogue wrapper unpacking (Say mode: e.g. > You say, "..." or Joe says, "...")
-            const sayMatch = str.match(/(?:^|\n)(?:>\s*)?(?:You|[A-Za-z0-9_]+)\s*(?:says?|asks?|exclaims?|shouts?),?\s*["“]([\s\S]*?)["”][\s.!?]*$/i);
-            if (sayMatch) {
-                str = sayMatch[1].trim();
-            }
-            // 2. Action prefix unpacking (Do mode: e.g. "> You /cmd" or "You /cmd" or "> You: /cmd")
-            const doMatch = str.match(/^(?:>\s*)?(?:You:?\s+)?(\/[\s\S]*)/i);
-            if (doMatch) {
-                str = doMatch[1].trim();
-            }
-            // 3. Clean trailing speech/sentence punctuation at end of command (preserving -? and closing quotes)
-            if (str !== "-?" && str !== "--?") {
-                str = str.replace(/(?<=\S)[.!?,;:)]+$/, "");
-            }
+            const str = unwrapCommandInput(input);
 
             // Check if input begins with a slash command: e.g. /roll or /ec
-            const cmdMatch = str.match(/^\/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*)|$)/);
+            const cmdMatch = str.match(/^\/([a-zA-Z][a-zA-Z0-9_-]*)(?:\s+([\s\S]*)|$)/);
             if (!cmdMatch) {
                 return { matched: false, text: input };
             }
@@ -568,8 +585,8 @@
             if (res.target !== "Dragon") throw new Error(`Expected target Dragon, got ${res.target}`);
         });
 
-        // Test 9: Dialogue unwrapping in Say/Do mode
-        run("Say/Do dialogue unwrapping", () => {
+        // Test 9: Dialogue unwrapping across 2nd/3rd person, multiplayer, and authoring mode
+        run("Say/Do dialogue & 3rd-person unwrapping", () => {
             const testApp = cli();
             testApp.command("check", {
                 options: { "val|v=i": 0 },
@@ -579,6 +596,12 @@
             if (!r1.matched || r1.flags.val !== 42) throw new Error("Dialogue with trailing period inside quote failed");
             const r2 = testApp.dispatch('> You say, "/check -v 99".');
             if (!r2.matched || r2.flags.val !== 99) throw new Error("Dialogue with trailing period outside quote failed");
+            const r3 = testApp.dispatch('> Jonathon /check -v 100.');
+            if (!r3.matched || r3.flags.val !== 100) throw new Error("3rd-person Do mode with custom character name failed");
+            const r4 = testApp.dispatch('> Jonathan GrandCox /check -v 101.');
+            if (!r4.matched || r4.flags.val !== 101) throw new Error("3rd-person Do mode with multi-word character name failed");
+            const r5 = testApp.dispatch('> [AI, polish...] Author as Jonathon /check -v 200.');
+            if (!r5.matched || r5.flags.val !== 200) throw new Error("Authoring mode bracketed wrapper failed");
         });
 
         // Test 10: Multi-script pipeline passthrough
@@ -712,6 +735,28 @@
 const app = (typeof globalThis !== "undefined" && (globalThis.AIDGetopt || globalThis.GetoptAID))
     ? (globalThis.AIDGetopt || globalThis.GetoptAID).cli()
     : new Router();
+
+// Connect to AID-Modules if loaded, or provide built-in /aid-modules inspection
+if (typeof globalThis !== "undefined" && globalThis.AID && typeof globalThis.AID.slashCommand === "function") {
+    globalThis.AID.slashCommand(app);
+} else {
+    app.command("aid-modules", {
+        aliases: ["aid-module"],
+        description: "Display registered AI Dungeon modules and versions",
+        options: { "verbose|v": false, "version": false, "help|h|?": false },
+        action: (flags, operands) => {
+            const mods = (typeof globalThis !== "undefined" && globalThis.AID_MODULES) ? globalThis.AID_MODULES : {};
+            const modEntries = Object.entries(mods).filter(([k, v]) => v && typeof v === "object" && k !== "getopt-aid");
+            return [
+                "==================================================================",
+                `  📦 Active AI Dungeon Modules (${modEntries.length} loaded)`,
+                "==================================================================",
+                ...modEntries.map(([k, m]) => `• ${m.name || k} v${m.version || "1.0.0"}${m.diag ? " - " + m.diag() : ""}`),
+                "=================================================================="
+            ].join("\n");
+        }
+    });
+}
 
 // Command 1: /roll - Dice Roller with modifiers, counts, and advantage
 app.command("roll", {
@@ -1081,13 +1126,13 @@ app.command("aid-getopt", {
                 "  --test, -t     Run in-engine automated self-diagnostic test suite",
                 "  --version, -v  Display engine build version, git commit, and runtime",
                 "  --help, -h     Display this manual",
-                "Diagnostics Sub-Flags (with --diag):",
+                "Diagnostics Options (use with --diag):",
                 "  -c, --context  Inspect model context payload received",
                 "  -m, --memory   Inspect state.memory structure",
                 "  -s, --state    Inspect active state keys and types",
-                "  -i, --info     Inspect info object (model settings, maxChars)",
+                "  -i, --info     Inspect info object and model settings",
                 "  -a, --all      Full diagnostic dump of state and environment",
-                "Self-Test Sub-Flags (with --test):",
+                "Self-Test Options (use with --test):",
                 "  --verbose      Display detailed individual test descriptions",
                 "=================================================================="
             ].join("\n");
@@ -1262,6 +1307,9 @@ function GetoptSandbox(inHook, inText, inStop) {
 
     switch (HOOK) {
         case "input": {
+            if (typeof state !== "undefined") {
+                delete state._aid_system_command;
+            }
             const result = app.dispatch(TEXT, {
                 state: (typeof state !== "undefined" ? state : {}),
                 info: (typeof info !== "undefined" ? info : {})
@@ -1272,10 +1320,15 @@ function GetoptSandbox(inHook, inText, inStop) {
                 // whereas action text (Input) collapses newlines into spaces and strips Markdown.
                 if (typeof state !== "undefined" && state.GetoptSandbox) {
                     state.GetoptSandbox.commandOutput = result.output || "\n";
+                    state.GetoptSandbox.isCommandOutput = true;
+                    state._aid_system_command = true;
                 }
                 return TEXT;
             }
             // Not our command: pass through untouched for downstream scripts or story engine
+            if (typeof state !== "undefined" && state.GetoptSandbox) {
+                state.GetoptSandbox.isCommandOutput = false;
+            }
             return TEXT;
         }
 
@@ -1291,7 +1344,15 @@ function GetoptSandbox(inHook, inText, inStop) {
             if (typeof state !== "undefined" && state.GetoptSandbox && state.GetoptSandbox.commandOutput !== undefined) {
                 const out = state.GetoptSandbox.commandOutput;
                 delete state.GetoptSandbox.commandOutput;
+                state.GetoptSandbox.isCommandOutput = true;
+                state._aid_system_command = true;
                 return out ? `${out.trim()}\n` : "\n";
+            }
+            if (typeof state !== "undefined" && state.GetoptSandbox) {
+                state.GetoptSandbox.isCommandOutput = false;
+            }
+            if (typeof state !== "undefined") {
+                delete state._aid_system_command;
             }
             return TEXT;
         }
@@ -1312,6 +1373,8 @@ const modifier = (text) => {
     if (typeof state !== "undefined" && state.GetoptSandbox && state.GetoptSandbox.commandOutput !== undefined) {
         const out = state.GetoptSandbox.commandOutput;
         delete state.GetoptSandbox.commandOutput;
+        state.GetoptSandbox.isCommandOutput = true;
+        state._aid_system_command = true;
         return { text: out ? `${out.trim()}\n` : "\n" };
     }
     return { text };

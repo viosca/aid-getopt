@@ -186,7 +186,31 @@ console.log("\n--- Part 2: Layer 2 Multi-Script Command Router ---");
     const res5 = app.dispatch('/ec.');
     assert.strictEqual(res5.matched, true);
 
-    console.log("   ✔ Dialogue unwrapping across Say/Do quotes, Do prefixes, and aliases verified");
+    // Test 3rd-person Do mode with custom character names (single & multi-word)
+    const res6 = app.dispatch('> Jonathon /ec -p Riviera.');
+    assert.strictEqual(res6.matched, true);
+    assert.strictEqual(res6.target, "Riviera");
+
+    const res7 = app.dispatch('> Jonathan GrandCox /ec -p Maelcum.');
+    assert.strictEqual(res7.matched, true);
+    assert.strictEqual(res7.target, "Maelcum");
+
+    // Test 3rd-person Say mode
+    const res8 = app.dispatch('> Jonathan GrandCox says, "/ec -p Aerol."');
+    assert.strictEqual(res8.matched, true);
+    assert.strictEqual(res8.target, "Aerol");
+
+    // Test Authoring Mode bracketed prompt wrapper
+    const res9 = app.dispatch("> [AI, polish and write this author's  input into the story:]  Author as Jonathon /ec -p Dixie.");
+    assert.strictEqual(res9.matched, true);
+    assert.strictEqual(res9.target, "Dixie");
+
+    // Test Authoring Mode in Story mode (no '>')
+    const res10 = app.dispatch("[AI, polish and write this author's  input into the story:]  Author as Jonathon /ec -p Straylight");
+    assert.strictEqual(res10.matched, true);
+    assert.strictEqual(res10.target, "Straylight");
+
+    console.log("   ✔ Dialogue unwrapping across Say/Do quotes, 3rd-person names, authoring wrappers, and aliases verified");
 }
 
 // Test 2.3: Non-interfering Pipeline Passthrough (The Multi-Script Golden Rule!)

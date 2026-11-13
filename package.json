@@ -1,6 +1,6 @@
 {
   "name": "aid-getopt",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Lightweight POSIX/GNU option parser and multi-script slash-command router for AI Dungeon and interactive fiction",
   "main": "src/aid-getopt.js",
   "scripts": {

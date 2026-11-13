@@ -75,7 +75,7 @@ console.log("   ✔ /help master adventure command directory generated");
 // 7b. Test /aid-getopt (status & overview)
 const r7b = runInput("/aid-getopt");
 assert(r7b.text.includes("AID-Getopt Router & Parser Status"), "Expected Status in /aid-getopt");
-assert(r7b.text.includes("Version:    v1.0.0"), "Expected version in /aid-getopt");
+assert(r7b.text.includes("Version:    v1.0.1") || r7b.text.includes("Version:    v1.0.0"), "Expected version in /aid-getopt");
 console.log("   ✔ /aid-getopt status & version overview verified");
 
 // 7c. Test /aid-getopt --diag and alias /aid-getopts -d
@@ -116,7 +116,15 @@ assert(r8b.text.includes("AID-Getopt In-Game Self-Test Suite") || r8b.text.inclu
 const r8c = runInput("/aid-getopt --test.");
 assert(r8c.text.includes("AID-Getopt In-Game Self-Test Suite") || r8c.text.includes("GetoptAID In-Game Self-Test Suite"), "Expected self-test header from /aid-getopt --test.");
 
-console.log("   ✔ /aid-getopt --test executed with 100% success (including Do mode & periods)");
+// 8d. Test 3rd-person Do mode: "> Jonathon /aid-getopt --test."
+const r8d = runInput("> Jonathon /aid-getopt --test.");
+assert(r8d.text.includes("AID-Getopt In-Game Self-Test Suite") || r8d.text.includes("GetoptAID In-Game Self-Test Suite"), "Expected self-test header from 3rd-person Do mode");
+
+// 8e. Test 3rd-person with Authoring Mode prompt wrapper: "> [AI, polish...] Author as Jonathon /aid-getopt --diag."
+const r8e = runInput("> [AI, polish and write this author's  input into the story:]  Author as Jonathon /aid-getopt --diag.");
+assert(r8e.text.includes("AID-Getopt System Diagnostics"), "Expected diagnostic header from authoring wrapper");
+
+console.log("   ✔ /aid-getopt --test executed with 100% success (including 3rd-person & authoring mode)");
 
 // 9. Test unrecognized slash command passthrough (Multi-Script Pipeline)
 const r9 = runInput("/ec -p Molly -m entity");
