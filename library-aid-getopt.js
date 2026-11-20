@@ -4,8 +4,8 @@
 //
 //                      AID-Getopt Library (Ver. 1.0.1)
 //
-//   Build Generation: 2026-11-19 03:19:32 UTC
-//   Git Commit:       3c2ee7e
+//   Build Generation: 2026-11-20 05:05:53 UTC
+//   Git Commit:       9e7e088
 //   Repository:       https://github.com/viosca/aid-getopt
 //   License:          MIT (c) Randy Viosca (@Random_Variable)
 //
@@ -43,8 +43,8 @@
     "use strict";
 
     const VERSION = "1.0.1";
-    const GIT_HASH = "3c2ee7e";
-    const BUILD_TIME = "2026-11-19 03:19:32 UTC";
+    const GIT_HASH = "9e7e088";
+    const BUILD_TIME = "2026-11-20 05:05:53 UTC";
 
     /**
      * Unwraps player input across Say, Do, and Story modes in AI Dungeon.
@@ -471,9 +471,11 @@
 
         /**
          * Generates formatted command help reference.
+         * @param {Object} [options]
+         * @param {boolean} [options.cscp=true] Include cross-slot commands discovered via CSCP
          * @returns {string} Formatted help listing
          */
-        help() {
+        help(options = {}) {
             let out = "Commands:\n";
             const seen = new Set();
             for (const [_, cmd] of this.commands) {
@@ -483,6 +485,35 @@
                 const descStr = cmd.description ? ` - ${cmd.description}` : "";
                 out += `  /${cmd.name}${aliasStr}${descStr}\n`;
             }
+
+            if (options.cscp !== false) {
+                try {
+                    const cscp = typeof loadCSCP === "function" ? loadCSCP() : null;
+                    const pkt = cscp && typeof cscp.read === "function" ? cscp.read() : null;
+                    if (pkt && pkt.modules && typeof pkt.modules === "object") {
+                        let headerAdded = false;
+                        for (const [mName, mod] of Object.entries(pkt.modules)) {
+                            if (!mod || typeof mod !== "object") continue;
+                            const cmds = Array.isArray(mod.commands) && mod.commands.length > 0
+                                ? mod.commands
+                                : (mod.prefix ? [mod.prefix] : []);
+                            for (const c of cmds) {
+                                const clean = String(c).toLowerCase().replace(/^\/+/, "");
+                                if (clean && !seen.has(clean)) {
+                                    seen.add(clean);
+                                    if (!headerAdded) {
+                                        out += "\nCross-Slot Commands (CSCP):\n";
+                                        headerAdded = true;
+                                    }
+                                    const desc = mod.helpSummary || mod.description ? ` - ${mod.helpSummary || mod.description}` : "";
+                                    out += `  /${clean}${desc}\n`;
+                                }
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
+
             return out;
         }
     }
@@ -670,6 +701,38 @@
     }
 
     /**
+     * Dynamic StoryCard DLL Bootstrapper for AI Dungeon.
+     * Decodes the 16-Variation-Selector (\uFE00..\uFE0F) CSCP client DLL exported
+     * by AID-Modules into storyCards[i].keys and hydrates globalThis.AID_CSCP.
+     *
+     * @returns {Object|null} AID_CSCP client instance or null if unavailable
+     */
+    function loadCSCP() {
+        const root = typeof globalThis !== "undefined" ? globalThis : this;
+        if (root.AID_CSCP) return root.AID_CSCP;
+        const sc = (typeof storyCards !== "undefined" && Array.isArray(storyCards))
+            ? storyCards
+            : (Array.isArray(root.storyCards) ? root.storyCards : null);
+        if (sc) {
+            for (const c of sc) {
+                const k = c && c.keys;
+                const s = typeof k === "string" ? k.indexOf("\u200D\uFE00\u200D") : -1;
+                if (s !== -1) {
+                    const e = k.indexOf("\u200D\uFE0F\u200D", s + 3);
+                    if (e !== -1 && ((e - (s + 3)) % 2 === 0)) {
+                        let js = "";
+                        for (let i = s + 3; i < e; i += 2) {
+                            js += String.fromCharCode(((k.charCodeAt(i) & 15) << 4) | (k.charCodeAt(i + 1) & 15));
+                        }
+                        return (0, eval)(js + ";globalThis.AID_CSCP;");
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * One-line summary for calling scripts' /version and /info commands.
      */
     function getDiag() {
@@ -683,6 +746,7 @@
         buildTime: BUILD_TIME,
         info: getInfo,
         diag: getDiag,
+        loadCSCP,
         // Layer 1: Core Option Parser
         tokenize,
         getopt,
@@ -708,6 +772,7 @@
             author: "Randy Viosca (@Random_Variable)",
             prefix: "/aid-getopt",
             aliases: ["/aid-getopts"],
+            commands: ["/help", "/aid-getopt", "/aid-getopts"],
             description: "POSIX/GNU option parser & multi-script slash command router",
             helpSummary: "Router diagnostics and self-test suite (/aid-getopt --diag, /aid-getopt --test)",
             diag: getDiag
@@ -720,6 +785,25 @@
         if (!globalThis.GetoptAID || globalThis.GetoptAID.version < VERSION) {
             globalThis.GetoptAID = api; // backward compatibility
         }
+        globalThis.loadCSCP = loadCSCP;
+
+        // Announce to Cross-Slot Coordination Protocol (CSCP) if available
+        try {
+            const CSCP = loadCSCP();
+            if (CSCP && typeof CSCP.announce === "function") {
+                CSCP.announce({
+                    name: "aid-getopt",
+                    displayName: "AID-Getopt",
+                    version: VERSION,
+                    provides: ["aid-getopt"],
+                    prefix: "/aid-getopt",
+                    aliases: ["/aid-getopts"],
+                    commands: ["/help", "/aid-getopt", "/aid-getopts"],
+                    description: "POSIX/GNU option parser & multi-script slash command router",
+                    helpSummary: "Router diagnostics and self-test suite (/aid-getopt --diag, /aid-getopt --test)"
+                });
+            }
+        } catch (_) {}
     }
 
     return api;

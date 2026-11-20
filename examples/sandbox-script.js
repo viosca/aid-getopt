@@ -46,8 +46,8 @@
     "use strict";
 
     const VERSION = "1.0.1";
-    const GIT_HASH = "3c2ee7e";
-    const BUILD_TIME = "2026-11-19 03:19:32 UTC";
+    const GIT_HASH = "9e7e088";
+    const BUILD_TIME = "2026-11-20 05:05:53 UTC";
 
     /**
      * Unwraps player input across Say, Do, and Story modes in AI Dungeon.
@@ -474,9 +474,11 @@
 
         /**
          * Generates formatted command help reference.
+         * @param {Object} [options]
+         * @param {boolean} [options.cscp=true] Include cross-slot commands discovered via CSCP
          * @returns {string} Formatted help listing
          */
-        help() {
+        help(options = {}) {
             let out = "Commands:\n";
             const seen = new Set();
             for (const [_, cmd] of this.commands) {
@@ -486,6 +488,35 @@
                 const descStr = cmd.description ? ` - ${cmd.description}` : "";
                 out += `  /${cmd.name}${aliasStr}${descStr}\n`;
             }
+
+            if (options.cscp !== false) {
+                try {
+                    const cscp = typeof loadCSCP === "function" ? loadCSCP() : null;
+                    const pkt = cscp && typeof cscp.read === "function" ? cscp.read() : null;
+                    if (pkt && pkt.modules && typeof pkt.modules === "object") {
+                        let headerAdded = false;
+                        for (const [mName, mod] of Object.entries(pkt.modules)) {
+                            if (!mod || typeof mod !== "object") continue;
+                            const cmds = Array.isArray(mod.commands) && mod.commands.length > 0
+                                ? mod.commands
+                                : (mod.prefix ? [mod.prefix] : []);
+                            for (const c of cmds) {
+                                const clean = String(c).toLowerCase().replace(/^\/+/, "");
+                                if (clean && !seen.has(clean)) {
+                                    seen.add(clean);
+                                    if (!headerAdded) {
+                                        out += "\nCross-Slot Commands (CSCP):\n";
+                                        headerAdded = true;
+                                    }
+                                    const desc = mod.helpSummary || mod.description ? ` - ${mod.helpSummary || mod.description}` : "";
+                                    out += `  /${clean}${desc}\n`;
+                                }
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
+
             return out;
         }
     }
@@ -673,6 +704,38 @@
     }
 
     /**
+     * Dynamic StoryCard DLL Bootstrapper for AI Dungeon.
+     * Decodes the 16-Variation-Selector (\uFE00..\uFE0F) CSCP client DLL exported
+     * by AID-Modules into storyCards[i].keys and hydrates globalThis.AID_CSCP.
+     *
+     * @returns {Object|null} AID_CSCP client instance or null if unavailable
+     */
+    function loadCSCP() {
+        const root = typeof globalThis !== "undefined" ? globalThis : this;
+        if (root.AID_CSCP) return root.AID_CSCP;
+        const sc = (typeof storyCards !== "undefined" && Array.isArray(storyCards))
+            ? storyCards
+            : (Array.isArray(root.storyCards) ? root.storyCards : null);
+        if (sc) {
+            for (const c of sc) {
+                const k = c && c.keys;
+                const s = typeof k === "string" ? k.indexOf("\u200D\uFE00\u200D") : -1;
+                if (s !== -1) {
+                    const e = k.indexOf("\u200D\uFE0F\u200D", s + 3);
+                    if (e !== -1 && ((e - (s + 3)) % 2 === 0)) {
+                        let js = "";
+                        for (let i = s + 3; i < e; i += 2) {
+                            js += String.fromCharCode(((k.charCodeAt(i) & 15) << 4) | (k.charCodeAt(i + 1) & 15));
+                        }
+                        return (0, eval)(js + ";globalThis.AID_CSCP;");
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * One-line summary for calling scripts' /version and /info commands.
      */
     function getDiag() {
@@ -686,6 +749,7 @@
         buildTime: BUILD_TIME,
         info: getInfo,
         diag: getDiag,
+        loadCSCP,
         // Layer 1: Core Option Parser
         tokenize,
         getopt,
@@ -711,6 +775,7 @@
             author: "Randy Viosca (@Random_Variable)",
             prefix: "/aid-getopt",
             aliases: ["/aid-getopts"],
+            commands: ["/help", "/aid-getopt", "/aid-getopts"],
             description: "POSIX/GNU option parser & multi-script slash command router",
             helpSummary: "Router diagnostics and self-test suite (/aid-getopt --diag, /aid-getopt --test)",
             diag: getDiag
@@ -723,6 +788,25 @@
         if (!globalThis.GetoptAID || globalThis.GetoptAID.version < VERSION) {
             globalThis.GetoptAID = api; // backward compatibility
         }
+        globalThis.loadCSCP = loadCSCP;
+
+        // Announce to Cross-Slot Coordination Protocol (CSCP) if available
+        try {
+            const CSCP = loadCSCP();
+            if (CSCP && typeof CSCP.announce === "function") {
+                CSCP.announce({
+                    name: "aid-getopt",
+                    displayName: "AID-Getopt",
+                    version: VERSION,
+                    provides: ["aid-getopt"],
+                    prefix: "/aid-getopt",
+                    aliases: ["/aid-getopts"],
+                    commands: ["/help", "/aid-getopt", "/aid-getopts"],
+                    description: "POSIX/GNU option parser & multi-script slash command router",
+                    helpSummary: "Router diagnostics and self-test suite (/aid-getopt --diag, /aid-getopt --test)"
+                });
+            }
+        } catch (_) {}
     }
 
     return api;
@@ -745,6 +829,18 @@ if (typeof globalThis !== "undefined" && globalThis.AID && typeof globalThis.AID
         description: "Display registered AI Dungeon modules and versions",
         options: { "verbose|v": false, "version": false, "help|h|?": false },
         action: (flags, operands) => {
+            const cscp = typeof loadCSCP === "function" ? loadCSCP() : null;
+            const pkt = cscp && typeof cscp.read === "function" ? cscp.read() : null;
+            if (pkt && pkt.modules && Object.keys(pkt.modules).length > 0) {
+                const modEntries = Object.values(pkt.modules);
+                return [
+                    "==================================================================",
+                    `  📦 Active AI Dungeon Modules (${modEntries.length} loaded via CSCP)`,
+                    "==================================================================",
+                    ...modEntries.map(m => `• ${m.name || m.slotUid} v${m.version || "1.0.0"} [${m.slotUid}]${m.description ? " - " + m.description : ""}`),
+                    "=================================================================="
+                ].join("\n");
+            }
             const mods = (typeof globalThis !== "undefined" && globalThis.AID_MODULES) ? globalThis.AID_MODULES : {};
             const modEntries = Object.entries(mods).filter(([k, v]) => v && typeof v === "object" && k !== "getopt-aid");
             return [
@@ -986,6 +1082,57 @@ app.command("help", {
     action: (flags, operands) => {
         const target = (operands[0] || "").toLowerCase().replace(/^\/+/, "");
 
+        // Collect local modules and cross-slot modules from CSCP
+        const localMods = (typeof globalThis !== "undefined" && globalThis.AID_MODULES) ? globalThis.AID_MODULES : {};
+        const cscp = typeof loadCSCP === "function" ? loadCSCP() : null;
+        const cscpPacket = cscp && typeof cscp.read === "function" ? cscp.read() : null;
+        const remoteMods = (cscpPacket && cscpPacket.modules && typeof cscpPacket.modules === "object") ? cscpPacket.modules : {};
+
+        // Merge local and remote modules, de-duplicating by normalized name
+        const mergedMods = new Map();
+
+        for (const [key, mod] of Object.entries(localMods)) {
+            if (!mod || typeof mod !== "object" || key === "getopt-aid") continue;
+            const normKey = (mod.name || key).toLowerCase().trim();
+            mergedMods.set(normKey, {
+                name: mod.name || key,
+                version: mod.version || "1.0.0",
+                prefix: mod.prefix || (key.startsWith("aid-") ? `/${key}` : null),
+                summary: mod.helpSummary || mod.description || "Active AI Dungeon module",
+                aliases: mod.aliases || [],
+                commands: mod.commands || (mod.prefix ? [mod.prefix] : []),
+                isLocal: true
+            });
+        }
+
+        for (const [key, mod] of Object.entries(remoteMods)) {
+            if (!mod || typeof mod !== "object" || key === "getopt-aid") continue;
+            const normKey = (mod.name || key).toLowerCase().trim();
+            const slotCmds = (cscpPacket && cscpPacket.slots && mod.slotUid && cscpPacket.slots[mod.slotUid]?.cmds) || [];
+            const cmdList = Array.from(new Set([...(mod.commands || []), ...(mod.prefix ? [mod.prefix] : []), ...slotCmds]));
+            if (!mergedMods.has(normKey)) {
+                mergedMods.set(normKey, {
+                    name: mod.name || key,
+                    version: mod.version || "1.0.0",
+                    prefix: mod.prefix || (key.startsWith("aid-") ? `/${key}` : null),
+                    summary: mod.helpSummary || mod.description || "Active AI Dungeon module",
+                    aliases: mod.aliases || [],
+                    commands: cmdList,
+                    isLocal: false
+                });
+            } else {
+                const existing = mergedMods.get(normKey);
+                for (const c of cmdList) {
+                    if (!existing.commands.includes(c)) existing.commands.push(c);
+                }
+                if (Array.isArray(mod.aliases)) {
+                    for (const a of mod.aliases) {
+                        if (!existing.aliases.includes(a)) existing.aliases.push(a);
+                    }
+                }
+            }
+        }
+
         // If specific module or command help is requested (e.g. /help aid-getopt or /help roll)
         if (target) {
             if (target === "aid-getopt" || target === "aid-getopts") {
@@ -1018,6 +1165,27 @@ app.command("help", {
                     "=================================================================="
                 ].filter(Boolean).join("\n");
             }
+            // Check cross-slot merged modules
+            for (const [normKey, m] of mergedMods) {
+                const targetMatches = normKey === target ||
+                    (m.prefix && m.prefix.toLowerCase().replace(/^\/+/, "") === target) ||
+                    (m.aliases && m.aliases.some(a => a.toLowerCase().replace(/^\/+/, "") === target)) ||
+                    (m.commands && m.commands.some(c => c.toLowerCase().replace(/^\/+/, "") === target));
+                if (targetMatches) {
+                    const aliasStr = m.aliases?.length ? `Aliases:     ${m.aliases.join(", ")}\n` : "";
+                    const cmdStr = m.commands?.length ? `Commands:    ${m.commands.join(", ")}\n` : "";
+                    return [
+                        "==================================================================",
+                        `  📖 ${m.name} (v${m.version}) Module Reference`,
+                        "==================================================================",
+                        `Description: ${m.summary}`,
+                        cmdStr,
+                        aliasStr,
+                        `Slot Source: ${m.isLocal ? "Local Slot" : "Cross-Slot Cascade (via CSCP)"}`,
+                        "=================================================================="
+                    ].filter(Boolean).join("\n");
+                }
+            }
         }
 
         // Build Master Adventure Command Directory
@@ -1027,19 +1195,15 @@ app.command("help", {
             "=================================================================="
         ];
 
-        // 1. Inspect registered modules in AMS / globalThis.AID_MODULES
-        const mods = (typeof globalThis !== "undefined" && globalThis.AID_MODULES) ? globalThis.AID_MODULES : {};
-        const modEntries = Object.entries(mods).filter(([k, v]) => v && typeof v === "object" && k !== "getopt-aid");
-
         const storyModules = [];
         const infraModules = [];
 
-        for (const [key, mod] of modEntries) {
-            const prefix = mod.prefix || (key.startsWith("aid-") ? `/${key}` : null);
-            const summary = mod.helpSummary || mod.description || "Active AI Dungeon module";
-            const item = { name: mod.name || key, version: mod.version || "1.0.0", prefix, summary, aliases: mod.aliases || [] };
+        for (const [normKey, mod] of mergedMods) {
+            const prefix = mod.prefix || (normKey.startsWith("aid-") ? `/${normKey}` : null);
+            const summary = mod.summary || "Active AI Dungeon module";
+            const item = { name: mod.name || normKey, version: mod.version || "1.0.0", prefix, summary, aliases: mod.aliases || [], isLocal: mod.isLocal };
 
-            if (key === "aid-getopt" || key === "aid-modules" || key.startsWith("aid-")) {
+            if (normKey === "aid-getopt" || normKey === "aid-modules" || normKey.startsWith("aid-")) {
                 infraModules.push(item);
             } else {
                 storyModules.push(item);
@@ -1050,7 +1214,8 @@ app.command("help", {
             lines.push("📖 Story & Gameplay Systems:");
             for (const m of storyModules) {
                 const pfxStr = m.prefix ? `${m.prefix}${m.aliases?.length ? ` (or ${m.aliases.join(", ")})` : ""}` : `[${m.name}]`;
-                lines.push(`  ${pfxStr.padEnd(18)} - ${m.name} (v${m.version})`);
+                const slotTag = m.isLocal ? "" : " (cross-slot)";
+                lines.push(`  ${pfxStr.padEnd(18)} - ${m.name} (v${m.version})${slotTag}`);
                 lines.push(`                     ${m.summary}`);
             }
             lines.push("");
@@ -1058,10 +1223,9 @@ app.command("help", {
 
         // 2. Demo / local sandbox commands (if any)
         const localCmds = [];
-        const seenNames = new Set(["help", "aid-getopt", "aid-getopts"]);
-        for (const [name, def] of app.commands) {
-            if (seenNames.has(name) || name === def.name && seenNames.has(def.name)) continue;
-            seenNames.add(name);
+        const seenNames = new Set(["help", "aid-getopt", "aid-getopts", "aid-modules", "aid-module"]);
+        for (const [_, def] of app.commands) {
+            if (!def || seenNames.has(def.name)) continue;
             seenNames.add(def.name);
             localCmds.push(def);
         }
@@ -1078,7 +1242,7 @@ app.command("help", {
         // 3. Developer & Diagnostic Tools
         lines.push("🛠️ Developer & Diagnostics:");
         lines.push("  /aid-getopt        - Router diagnostics & engine self-tests (/aid-getopt --diag, --test)");
-        if (mods["aid-modules"]) {
+        if (mergedMods.has("aid-modules")) {
             lines.push("  /aid-modules       - View loaded system modules & versions (/aid-modules -v)");
         }
         lines.push("");
@@ -1155,13 +1319,34 @@ app.command("aid-getopt", {
         if (flags.diag || sub === "diag" || sub === "diagnostics" || flags.context || flags.memory || flags.state || flags.all) {
             const diagStr = (engine && typeof engine.diag === "function")
                 ? engine.diag()
-                : "AID-Getopt v1.0.0";
-            const modules = [];
-            if (typeof globalThis !== "undefined") {
-                if (globalThis.AIDGetopt || globalThis.GetoptAID) modules.push("AIDGetopt");
-                if (globalThis.GetoptSandbox) modules.push("GetoptSandbox");
-                if (globalThis.AutoCards || globalThis.EntityCards) modules.push("EntityCards");
-                if (globalThis.InnerEntity || globalThis.InnerSelf) modules.push("InnerEntity");
+                : "AID-Getopt v1.0.1";
+
+            const cscp = typeof loadCSCP === "function" ? loadCSCP() : null;
+            const cscpPacket = cscp && typeof cscp.read === "function" ? cscp.read() : null;
+
+            const discoveredModules = [];
+            if (typeof globalThis !== "undefined" && globalThis.AID_MODULES) {
+                for (const [k, v] of Object.entries(globalThis.AID_MODULES)) {
+                    if (v && typeof v === "object" && k !== "getopt-aid") {
+                        discoveredModules.push(`${v.name || k} (local)`);
+                    }
+                }
+            }
+            if (cscpPacket && cscpPacket.slots) {
+                for (const [sUid, slot] of Object.entries(cscpPacket.slots)) {
+                    if (slot && Array.isArray(slot.modules)) {
+                        for (const mName of slot.modules) {
+                            const modObj = cscpPacket.modules && cscpPacket.modules[mName];
+                            const label = modObj ? `${modObj.name || mName} [${sUid}]` : `${mName} [${sUid}]`;
+                            if (!discoveredModules.some(d => d.includes(modObj?.name || mName))) {
+                                discoveredModules.push(label);
+                            }
+                        }
+                    }
+                }
+            }
+            if (discoveredModules.length === 0) {
+                discoveredModules.push("AID-Getopt Standalone");
             }
 
             const lines = [
@@ -1170,9 +1355,27 @@ app.command("aid-getopt", {
                 "==================================================================",
                 `  Parser:     ${diagStr}`,
                 `  Lifecycle:  Multi-Tab Cooperative (Auto-Cards compatible)`,
-                `  Modules:    ${modules.length ? modules.join(", ") : "AID-Getopt Standalone"}`,
+                `  CSCP Bus:   ${cscpPacket ? `v${cscpPacket.v}.0 (${cscpPacket.mode || "dedicated"})` : "Inactive (Single-Slot)"}`,
+                `  Modules:    ${discoveredModules.join(", ")}`,
                 `  State Key:  state.GetoptSandbox`
             ];
+
+            if (cscpPacket) {
+                lines.push("------------------------------------------------------------------");
+                lines.push(`  🌐 Cross-Slot Cascade (CSCP v${cscpPacket.v}.0, Turn ${cscpPacket.t || "0:0"}):`);
+                const order = (Array.isArray(cscpPacket.lastOrder) && cscpPacket.lastOrder.length)
+                    ? cscpPacket.lastOrder
+                    : (cscpPacket.order || []);
+                const allSlots = [...new Set([...order, ...Object.keys(cscpPacket.slots || {})])];
+                allSlots.forEach((uid, idx) => {
+                    const s = cscpPacket.slots[uid];
+                    if (!s) return;
+                    const mList = (s.modules || []).join(", ") || s.name || uid;
+                    const cmds = (s.cmds || []).length ? ` [${s.cmds.join(", ")}]` : "";
+                    const yieldStr = (s.yielded || []).length ? ` (YIELDED: ${s.yielded.join(", ")})` : "";
+                    lines.push(`  ${idx + 1}. ${uid}: ${mList}${cmds}${yieldStr}`);
+                });
+            }
 
             const st = (typeof state !== "undefined" ? state : context?.state);
             const inf = (typeof info !== "undefined" ? info : context?.info);
@@ -1304,6 +1507,25 @@ function GetoptSandbox(inHook, inText, inStop) {
     if (typeof state !== "undefined") {
         state.GetoptSandbox ??= {};
     }
+
+    // Announce to Cross-Slot Coordination Protocol (CSCP) on each lifecycle hook
+    try {
+        const cscp = typeof loadCSCP === "function" ? loadCSCP() : null;
+        if (cscp && typeof cscp.announce === "function") {
+            const allCmds = Array.from(new Set(Array.from(app.commands.values()).map(c => `/${c.name}`)));
+            cscp.announce({
+                name: "aid-getopt",
+                displayName: "AID-Getopt",
+                version: "1.0.1",
+                provides: ["aid-getopt"],
+                prefix: "/aid-getopt",
+                aliases: ["/aid-getopts"],
+                commands: allCmds.length ? allCmds : ["/help", "/aid-getopt", "/aid-getopts"],
+                description: "POSIX/GNU option parser & multi-script slash command router",
+                helpSummary: "Router diagnostics and self-test suite (/aid-getopt --diag, /aid-getopt --test)"
+            }, { phase: HOOK });
+        }
+    } catch (_) {}
 
     switch (HOOK) {
         case "input": {

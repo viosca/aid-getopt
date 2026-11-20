@@ -5,7 +5,7 @@
   "main": "src/aid-getopt.js",
   "scripts": {
     "build": "node scripts/build.js",
-    "test": "node scripts/build.js && node test/test_aid_getopt.js && node test/test_sandbox.js"
+    "test": "node scripts/build.js && node test/test_aid_getopt.js && node test/test_sandbox.js && node test/test_cscp_getopt.js"
   },
   "keywords": [
     "ai-dungeon",
