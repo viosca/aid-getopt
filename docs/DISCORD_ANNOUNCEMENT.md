@@ -28,12 +28,37 @@ https://github.com/viosca/aid-getopt
 
 ---
 
-## Part 2: Suggested Edits for the Thread Original Post (OP)
+## Part 2: Improved Original Post (OP) for the Thread
 
-When updating the top post of the thread:
-1. Update version to **v1.0.1**.
-2. Mention the **Layer 1 (Option Parser)** and **Layer 2 (Waterfall Router)** architecture.
-3. Highlight mobile smart punctuation tolerance (em-dash / curly quotes).
+*Character count: ~1,940 characters (Discord limit: 2,000)*
+
+```markdown
+🎯 **[RELEASE] AID-Getopt Router v1.0.1 — POSIX CLI Parser & Multi-Script Waterfall Router**
+
+Bringing the expressive ergonomics of Perl's `Getopt::Long` and Unix CLI flags to AI Dungeon! Designed from the ground up to solve the friction of mobile keyboards, character name collisions, and AI Dungeon's sequential multi-script execution pipeline.
+
+Place it in an upstream slot (e.g. **Slot 2**, directly below AID-Modules) or bundle it directly into your own scripts!
+
+🌟 **Key Capabilities:**
+• **Waterfall Command Passthrough:** Unrecognized commands pass cleanly to downstream scripts (`{ matched: false }`) with zero story bleed or input hijacking.
+• **Two Decoupled Layers:**
+  - **Layer 1 (`AIDGetopt.getopt`):** Standalone POSIX short (`-v`) and GNU long (`--version`) option parser with Perl-style specs (`mode|m=s`, `tags|t=s@`, callbacks).
+  - **Layer 2 (`AIDGetopt.cli`):** Multi-script router managing slash commands, subcommands, aliases, and automated help generation.
+• **Mobile Smart Typography:** Automatically normalizes iOS/Android em-dashes (`—`), en-dashes (`–`), and curly smart quotes (`“ ”`).
+• **Dialogue Quoting Support:** Handles slash commands spoken in dialogue quotes (e.g. `Joe says, "/roll -d 20"` or `> You say, "/ec -p Molly."`).
+• **Strict Name Protection:** Character and item names never collide with command flags (e.g. `/ec Info` vs `/ec --info`). Quoted titles (`/ec "Info" -org`) are protected.
+• **Master /help Directory:** Integrates with CSCP and AID-Modules to render a unified command directory across all loaded scripts.
+
+🎮 **Quick Commands:**
+• `/aid-getopt --diag` — Router diagnostics & active CLI prefixes
+• `/help` — Master adventure command directory
+
+🔗 **Add to your Scenario (Script Loader):**
+https://play.aidungeon.com/script/Ka2D5sBoDFnn/aid-getopt-router?source=profile&tss_user=Random_Variable&tss_ct=scenario
+
+📖 **GitHub & Documentation:**
+https://github.com/viosca/aid-getopt
+```
 
 ---
 
