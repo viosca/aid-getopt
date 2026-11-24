@@ -293,8 +293,92 @@ console.log("\n--- Part 3: In-Engine selfTest() Diagnostic Verification ---");
     const report = AIDGetopt.selfTest();
     assert.strictEqual(report.failed, 0, `Expected 0 failures, got ${report.failed}`);
     assert.strictEqual(report.passed, report.total, "All selfTest items should pass");
-    assert(report.formatted.includes("ALL 10 TESTS PASSED"), "Formatted report should confirm success");
+    assert(report.formatted.includes("ALL 11 TESTS PASSED"), "Formatted report should confirm success");
     console.log("   ✔ AID-Getopt selfTest() executed cleanly with 100% success");
+}
+
+// ============================================================================
+// PART 4: Opt-In POSIX Mode ({ mode: "posix" } & AIDGetopt.posix)
+// ============================================================================
+console.log("\n--- Part 4: Opt-In POSIX Mode ---");
+{
+    // 4.1 Default "aid" mode remains unchanged (single-dash long flag, punctuation strip, dialogue unwrap)
+    const aidSpec = { "person|p": false };
+    const rAid1 = GetoptAID.getopt("-person Molly.", aidSpec);
+    assert.strictEqual(rAid1.flags.person, true);
+    assert.strictEqual(rAid1.target, "Molly");
+
+    const rAid2 = GetoptAID.getopt('You say, "/ec -person Case."', aidSpec);
+    assert.strictEqual(rAid2.flags.person, true);
+
+    // 4.2 Short-flag clustering (-la, -rf, -vvv)
+    const lsSpec = {
+        "long|l": false,
+        "all|a": false,
+        "recursive|r": false,
+        "force|f": false,
+        "verbose|v+": 0
+    };
+    const rCluster = GetoptAID.posix("-la -rf -vvv", lsSpec);
+    assert.strictEqual(rCluster.flags.long, true);
+    assert.strictEqual(rCluster.flags.all, true);
+    assert.strictEqual(rCluster.flags.recursive, true);
+    assert.strictEqual(rCluster.flags.force, true);
+    assert.strictEqual(rCluster.flags.verbose, 3);
+    assert.deepStrictEqual(rCluster.errors, []);
+
+    // 4.3 Attached values (-n10, -m=yaml) and cluster-tail values (-xvf bundle.tar)
+    const tarSpec = {
+        "extract|x": false,
+        "verbose|v": false,
+        "file|f=s": "",
+        "lines|n=i": 0,
+        "mode|m=s": ""
+    };
+    const rAttached = GetoptAID.posix("-n10 -m=yaml -xvf bundle.tar", tarSpec);
+    assert.strictEqual(rAttached.flags.lines, 10);
+    assert.strictEqual(rAttached.flags.mode, "yaml");
+    assert.strictEqual(rAttached.flags.extract, true);
+    assert.strictEqual(rAttached.flags.verbose, true);
+    assert.strictEqual(rAttached.flags.file, "bundle.tar");
+    assert.deepStrictEqual(rAttached.errors, []);
+
+    // 4.4 Long flags require '--' in POSIX mode and are case-sensitive
+    const caseSpec = {
+        "all|a": false,
+        "long|l": false,
+        "recursive|r": false,
+        "recursiveUpper|R": false
+    };
+    const rLong = GetoptAID.getopt("--all -all -R", caseSpec, { mode: "posix" });
+    assert.strictEqual(rLong.flags.all, true);
+    assert.strictEqual(rLong.flags.long, true);
+    assert.strictEqual(rLong.flags.recursiveUpper, true);
+    assert.strictEqual(rLong.flags.recursive, false);
+    assert.deepStrictEqual(rLong.errors, []);
+
+    // 4.5 Literal preservation of ., .., ./dir/., -, and raw strings with quotes/periods
+    const rPaths = GetoptAID.posix('-la .. . ./cards/. - "You say, \\"/ec -p Molly.\\""', lsSpec);
+    assert.deepStrictEqual(rPaths.operands, ["..", ".", "./cards/.", "-", 'You say, "/ec -p Molly."']);
+    assert.strictEqual(rPaths.flags.long, true);
+    assert.strictEqual(rPaths.flags.all, true);
+
+    // 4.6 Pre-tokenized string[] input
+    const rPre = GetoptAID.posix(["-la", "..", "Molly.yaml"], lsSpec);
+    assert.strictEqual(rPre.flags.long, true);
+    assert.strictEqual(rPre.flags.all, true);
+    assert.deepStrictEqual(rPre.operands, ["..", "Molly.yaml"]);
+
+    // 4.7 Unknown flags report errors by default, or pass as operands when unknownFlags: "operand"
+    const rErr = GetoptAID.posix("-z --bogus file.txt", lsSpec);
+    assert.deepStrictEqual(rErr.errors, ["Unknown option: -z", "Unknown option: --bogus"]);
+    assert.deepStrictEqual(rErr.operands, ["file.txt"]);
+
+    const rPass = GetoptAID.posix("-z --bogus file.txt", lsSpec, { unknownFlags: "operand" });
+    assert.deepStrictEqual(rPass.errors, []);
+    assert.deepStrictEqual(rPass.operands, ["-z", "--bogus", "file.txt"]);
+
+    console.log("   ✔ Opt-in POSIX mode clustering, attached values, dot paths, and strict flags verified");
 }
 
 console.log("\n==================================================================");

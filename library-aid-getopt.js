@@ -2,10 +2,10 @@
 //
 //                             USE THIS VERSION
 //
-//                      AID-Getopt Library (Ver. 1.0.1)
+//                      AID-Getopt Library (Ver. 1.1.0)
 //
-//   Build Generation: 2026-11-22 20:50:43 UTC
-//   Git Commit:       dff3771
+//   Build Generation: 2026-11-24 23:13:43 UTC
+//   Git Commit:       0ef120b
 //   Repository:       https://github.com/viosca/aid-getopt
 //   License:          MIT (c) Randy Viosca (@Random_Variable)
 //
@@ -42,9 +42,9 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function() {
     "use strict";
 
-    const VERSION = "1.0.1";
-    const GIT_HASH = "dff3771";
-    const BUILD_TIME = "2026-11-22 20:50:43 UTC";
+    const VERSION = "1.1.0";
+    const GIT_HASH = "0ef120b";
+    const BUILD_TIME = "2026-11-24 23:13:43 UTC";
 
     /**
      * Unwraps player input across Say, Do, and Story modes in AI Dungeon.
@@ -92,14 +92,90 @@
     }
 
     /**
-     * Tokenizes a command line string respecting single/double/smart quotes,
-     * normalizing smart dashes, and preserving quoted literals.
+     * Tokenizes a command line string.
+     * In default "aid" mode: unwraps Say/Do dialogue, respects single/double/smart quotes,
+     * and normalizes trailing punctuation.
+     * In "posix" mode: scans POSIX single/double quotes and backslash escapes without
+     * dialogue unwrapping or trailing dot stripping (preserving `.`, `..`, `./dir/.`).
      *
      * @param {string} input Raw command line string
+     * @param {Object} [options] Tokenization options ({ mode?: "aid" | "posix" })
      * @returns {Array<{ text: string, isQuoted: boolean }>} Array of tokens
      */
-    function tokenize(input) {
+    function tokenize(input, options = {}) {
         if (!input || typeof input !== "string") return [];
+
+        const isPosix = Boolean(options && options.mode === "posix");
+
+        if (isPosix) {
+            const tokens = [];
+            let current = "";
+            let hasToken = false;
+            let isQuoted = false;
+            let quoteChar = null;
+
+            for (let i = 0; i < input.length; i++) {
+                const ch = input[i];
+
+                if (quoteChar === "'") {
+                    if (ch === "'") {
+                        quoteChar = null;
+                    } else {
+                        current += ch;
+                    }
+                    continue;
+                }
+
+                if (quoteChar === '"') {
+                    if (ch === '"') {
+                        quoteChar = null;
+                    } else if (ch === "\\" && i + 1 < input.length) {
+                        const next = input[i + 1];
+                        if (next === '"' || next === "\\" || next === "$" || next === "`") {
+                            current += next;
+                            i++;
+                        } else {
+                            current += ch;
+                        }
+                    } else {
+                        current += ch;
+                    }
+                    continue;
+                }
+
+                if (/\s/.test(ch)) {
+                    if (hasToken) {
+                        tokens.push({ text: current, isQuoted });
+                        current = "";
+                        hasToken = false;
+                        isQuoted = false;
+                    }
+                    continue;
+                }
+
+                hasToken = true;
+
+                if (ch === "'" || ch === '"') {
+                    quoteChar = ch;
+                    isQuoted = true;
+                    continue;
+                }
+
+                if (ch === "\\" && i + 1 < input.length) {
+                    current += input[++i];
+                    isQuoted = true;
+                    continue;
+                }
+
+                current += ch;
+            }
+
+            if (hasToken) {
+                tokens.push({ text: current, isQuoted });
+            }
+
+            return tokens;
+        }
 
         const str = unwrapCommandInput(input);
 
@@ -187,12 +263,15 @@
      *
      * @param {string|Array} input String or pre-tokenized array
      * @param {Object} spec Options specification object
+     * @param {Object} [options] Parsing options ({ mode?: "aid" | "posix", unknownFlags?: "error" | "operand" })
      * @returns {{ flags: Object, operands: Array<string>, target: string, errors: Array<string>, output: string, hasFlag: Function }}
      */
-    function getopt(input, spec = {}) {
+    function getopt(input, spec = {}, options = {}) {
+        const isPosix = Boolean(options && options.mode === "posix");
+
         const tokens = Array.isArray(input)
             ? input.map(t => (typeof t === "string" ? { text: t, isQuoted: false } : t))
-            : tokenize(input);
+            : tokenize(input, options);
 
         const compiled = compileSpec(spec);
         const lookupExact = new Map();
@@ -200,20 +279,43 @@
 
         for (const [key, def] of Object.entries(compiled)) {
             const entry = { key, def };
-            lookupLower.set(`--${key.toLowerCase()}`, entry);
-            lookupLower.set(`-${key.toLowerCase()}`, entry);
 
-            if (def.short) {
-                lookupExact.set(`-${def.short}`, entry);
-                lookupExact.set(`--${def.short}`, entry);
-            }
+            if (isPosix) {
+                if (key.length === 1) {
+                    lookupExact.set(`-${key}`, entry);
+                } else {
+                    lookupExact.set(`--${key}`, entry);
+                }
 
-            if (Array.isArray(def.aliases)) {
-                for (const alias of def.aliases) {
-                    lookupLower.set(`--${alias.toLowerCase()}`, entry);
-                    lookupLower.set(`-${alias.toLowerCase()}`, entry);
-                    if (alias.length === 1) {
-                        lookupExact.set(`-${alias}`, entry);
+                if (def.short) {
+                    lookupExact.set(`-${def.short}`, entry);
+                }
+
+                if (Array.isArray(def.aliases)) {
+                    for (const alias of def.aliases) {
+                        if (alias.length === 1) {
+                            lookupExact.set(`-${alias}`, entry);
+                        } else {
+                            lookupExact.set(`--${alias}`, entry);
+                        }
+                    }
+                }
+            } else {
+                lookupLower.set(`--${key.toLowerCase()}`, entry);
+                lookupLower.set(`-${key.toLowerCase()}`, entry);
+
+                if (def.short) {
+                    lookupExact.set(`-${def.short}`, entry);
+                    lookupExact.set(`--${def.short}`, entry);
+                }
+
+                if (Array.isArray(def.aliases)) {
+                    for (const alias of def.aliases) {
+                        lookupLower.set(`--${alias.toLowerCase()}`, entry);
+                        lookupLower.set(`-${alias.toLowerCase()}`, entry);
+                        if (alias.length === 1) {
+                            lookupExact.set(`-${alias}`, entry);
+                        }
                     }
                 }
             }
@@ -236,6 +338,106 @@
             }
         }
 
+        function applyMatchedOption(matched, flagLabel, inlineVal, takeNextToken) {
+            const { key, def } = matched;
+            const optType = def.type || "boolean";
+
+            if (optType === "counter") {
+                if (isPosix && inlineVal !== null) {
+                    errors.push(`Option ${flagLabel} does not take an argument`);
+                    return;
+                }
+                flags[key] = (flags[key] || 0) + 1;
+                if (typeof def.action === "function") {
+                    const ret = def.action(flags[key], key);
+                    if (typeof ret === "string") output += ret;
+                }
+                return;
+            }
+
+            if (optType === "boolean") {
+                if (isPosix && inlineVal !== null) {
+                    errors.push(`Option ${flagLabel} does not take an argument`);
+                    return;
+                }
+                flags[key] = true;
+                if (typeof def.action === "function") {
+                    const ret = def.action(true, key);
+                    if (typeof ret === "string") output += ret;
+                }
+                return;
+            }
+
+            if (optType === "typeFlag") {
+                if (isPosix && inlineVal !== null) {
+                    errors.push(`Option ${flagLabel} does not take an argument`);
+                    return;
+                }
+                flags[key] = true;
+                if (def.entityType) {
+                    flags.entityType = def.entityType;
+                    flags.matchedAlias = flagLabel.replace(/^-{1,2}/, "").toLowerCase();
+                }
+                if (typeof def.action === "function") {
+                    const ret = def.action(def.entityType || true, key);
+                    if (typeof ret === "string") output += ret;
+                }
+                return;
+            }
+
+            let val = inlineVal;
+            if (val === null) {
+                const nextVal = takeNextToken();
+                if (nextVal !== undefined) {
+                    val = nextVal;
+                } else if (def.optionalArg) {
+                    val = true;
+                } else {
+                    errors.push(`Missing argument for option ${flagLabel}`);
+                    flags[key] = "";
+                    return;
+                }
+            }
+
+            let parsedVal = val;
+            if (val !== true) {
+                if (optType === "number") {
+                    const num = Number(val);
+                    parsedVal = isNaN(num) ? val : num;
+                } else if (optType === "string") {
+                    parsedVal = String(val);
+                }
+            }
+
+            if (Array.isArray(def.enum) && !def.enum.includes(parsedVal)) {
+                errors.push(`Invalid value '${parsedVal}' for ${flagLabel}. Expected: ${def.enum.join(", ")}`);
+            }
+
+            if (def.accumulate === "array") {
+                flags[key] = Array.isArray(flags[key]) ? flags[key] : [];
+                flags[key].push(parsedVal);
+            } else if (def.accumulate === "hash") {
+                flags[key] = (typeof flags[key] === "object" && flags[key] !== null) ? flags[key] : {};
+                const hashEq = String(parsedVal).indexOf("=");
+                if (hashEq !== -1) {
+                    const hKey = String(parsedVal).slice(0, hashEq).trim();
+                    const hVal = String(parsedVal).slice(hashEq + 1).trim();
+                    flags[key][hKey] = hVal;
+                } else {
+                    flags[key][parsedVal] = true;
+                }
+            } else {
+                flags[key] = parsedVal;
+            }
+
+            if (typeof def.action === "function") {
+                const ret = def.action(flags[key], key);
+                if (typeof ret === "string") {
+                    output += ret;
+                }
+            }
+        }
+
         for (let i = 0; i < tokens.length; i++) {
             let { text, isQuoted } = tokens[i];
 
@@ -249,7 +451,75 @@
                 continue;
             }
 
-            // Normalize mobile smart dashes (en-dash, em-dash)
+            if (isPosix) {
+                if (text === "-" || !text.startsWith("-")) {
+                    operands.push(text);
+                    continue;
+                }
+
+                const takeNextPosixToken = () => {
+                    if (
+                        i + 1 < tokens.length &&
+                        (!tokens[i + 1].text.startsWith("-") || tokens[i + 1].text === "-" || tokens[i + 1].isQuoted)
+                    ) {
+                        return tokens[++i].text;
+                    }
+                    return undefined;
+                };
+
+                if (text.startsWith("--")) {
+                    let flagName = text;
+                    let inlineVal = null;
+                    const eqIdx = text.indexOf("=");
+                    if (eqIdx !== -1) {
+                        flagName = text.slice(0, eqIdx);
+                        inlineVal = text.slice(eqIdx + 1);
+                    }
+
+                    const matched = lookupExact.get(flagName);
+                    if (!matched) {
+                        if (options.unknownFlags === "operand") {
+                            operands.push(text);
+                        } else {
+                            errors.push(`Unknown option: ${flagName}`);
+                        }
+                        continue;
+                    }
+
+                    applyMatchedOption(matched, flagName, inlineVal, takeNextPosixToken);
+                    continue;
+                }
+
+                const cluster = text.slice(1);
+                for (let c = 0; c < cluster.length; c++) {
+                    const ch = cluster[c];
+                    const shortFlag = `-${ch}`;
+                    const matched = lookupExact.get(shortFlag);
+
+                    if (!matched) {
+                        if (c === 0 && options.unknownFlags === "operand") {
+                            operands.push(text);
+                            break;
+                        }
+                        errors.push(`Unknown option: ${shortFlag}`);
+                        continue;
+                    }
+
+                    const optType = matched.def.type || "boolean";
+                    if (optType === "boolean" || optType === "counter" || optType === "typeFlag") {
+                        applyMatchedOption(matched, shortFlag, null, takeNextPosixToken);
+                        continue;
+                    }
+
+                    const rest = cluster.slice(c + 1);
+                    const inlineVal = rest.length > 0 ? (rest.startsWith("=") ? rest.slice(1) : rest) : null;
+                    applyMatchedOption(matched, shortFlag, inlineVal, takeNextPosixToken);
+                    break;
+                }
+                continue;
+            }
+
+            // Default "aid" mode: normalize mobile smart dashes (en-dash, em-dash)
             if (/^[—–]/.test(text)) {
                 text = text.replace(/^[—–]{2}/, "--").replace(/^[—–]/, "-");
             }
@@ -272,7 +542,7 @@
             }
 
             // Match flag: exact case first (for case-sensitive short flags like -P vs -p)
-            let matched = lookupExact.get(flagName) || lookupLower.get(flagName.toLowerCase());
+            const matched = lookupExact.get(flagName) || lookupLower.get(flagName.toLowerCase());
 
             if (!matched) {
                 // Not recognized in spec: treat as positional operand
@@ -280,98 +550,12 @@
                 continue;
             }
 
-            const { key, def } = matched;
-            const optType = def.type || "boolean";
-
-            // Incremental counter (+ modifier)
-            if (optType === "counter") {
-                flags[key] = (flags[key] || 0) + 1;
-                if (typeof def.action === "function") {
-                    const ret = def.action(flags[key], key);
-                    if (typeof ret === "string") output += ret;
-                }
-                continue;
-            }
-
-            // Boolean flag
-            if (optType === "boolean") {
-                flags[key] = true;
-                if (typeof def.action === "function") {
-                    const ret = def.action(true, key);
-                    if (typeof ret === "string") output += ret;
-                }
-                continue;
-            }
-
-            // Type flag (custom metadata tagging e.g. Entity Cards -p / Person)
-            if (optType === "typeFlag") {
-                flags[key] = true;
-                if (def.entityType) {
-                    flags.entityType = def.entityType;
-                    flags.matchedAlias = flagName.replace(/^-{1,2}/, "").toLowerCase();
-                }
-                if (typeof def.action === "function") {
-                    const ret = def.action(def.entityType || true, key);
-                    if (typeof ret === "string") output += ret;
-                }
-                continue;
-            }
-
-            // Value options
-            let val = inlineVal;
-            if (val === null) {
+            applyMatchedOption(matched, flagName, inlineVal, () => {
                 if (i + 1 < tokens.length && (!tokens[i + 1].text.startsWith("-") || tokens[i + 1].isQuoted)) {
-                    val = tokens[++i].text;
-                } else if (def.optionalArg) {
-                    val = true;
-                } else {
-                    errors.push(`Missing argument for option ${flagName}`);
-                    flags[key] = "";
-                    continue;
+                    return tokens[++i].text;
                 }
-            }
-
-            // Value conversion
-            let parsedVal = val;
-            if (val !== true) {
-                if (optType === "number") {
-                    const num = Number(val);
-                    parsedVal = isNaN(num) ? val : num;
-                } else if (optType === "string") {
-                    parsedVal = String(val);
-                }
-            }
-
-            // Enum validation
-            if (Array.isArray(def.enum) && !def.enum.includes(parsedVal)) {
-                errors.push(`Invalid value '${parsedVal}' for ${flagName}. Expected: ${def.enum.join(", ")}`);
-            }
-
-            // Accumulators (@ for array, % for hash)
-            if (def.accumulate === "array") {
-                flags[key] = Array.isArray(flags[key]) ? flags[key] : [];
-                flags[key].push(parsedVal);
-            } else if (def.accumulate === "hash") {
-                flags[key] = (typeof flags[key] === "object" && flags[key] !== null) ? flags[key] : {};
-                const hashEq = String(parsedVal).indexOf("=");
-                if (hashEq !== -1) {
-                    const hKey = String(parsedVal).slice(0, hashEq).trim();
-                    const hVal = String(parsedVal).slice(hashEq + 1).trim();
-                    flags[key][hKey] = hVal;
-                } else {
-                    flags[key][parsedVal] = true;
-                }
-            } else {
-                flags[key] = parsedVal;
-            }
-
-            // Execute Perl-style closure / callback if provided
-            if (typeof def.action === "function") {
-                const ret = def.action(flags[key], key);
-                if (typeof ret === "string") {
-                    output += ret;
-                }
-            }
+                return undefined;
+            });
         }
 
         return {
@@ -382,6 +566,18 @@
             output,
             hasFlag: (name) => flags[name] !== undefined && flags[name] !== false
         };
+    }
+
+    /**
+     * Convenience wrapper running getopt() in strict POSIX/GNU mode.
+     *
+     * @param {string|Array} input String or pre-tokenized array
+     * @param {Object} spec Options specification object
+     * @param {Object} [options] Additional options
+     * @returns {{ flags: Object, operands: Array<string>, target: string, errors: Array<string>, output: string, hasFlag: Function }}
+     */
+    function posix(input, spec = {}, options = {}) {
+        return getopt(input, spec, Object.assign({}, options, { mode: "posix" }));
     }
 
     /**
@@ -646,6 +842,23 @@
             }
         });
 
+        // Test 11: Opt-in POSIX mode clustering & dot-path preservation
+        run("Opt-in POSIX mode clustering and dot-path preservation", () => {
+            const r = posix("-la -vvv -n5 --force .. ./cards/.", {
+                "long|l": false,
+                "all|a": false,
+                "verbose|v+": 0,
+                "lines|n=i": 0,
+                "force|f": false
+            });
+            if (r.flags.long !== true || r.flags.all !== true || r.flags.verbose !== 3 || r.flags.lines !== 5 || r.flags.force !== true) {
+                throw new Error(`POSIX flags mismatch: ${JSON.stringify(r.flags)}`);
+            }
+            if (r.operands[0] !== ".." || r.operands[1] !== "./cards/.") {
+                throw new Error(`POSIX operands mismatch: ${JSON.stringify(r.operands)}`);
+            }
+        });
+
         const passed = results.filter(r => r.passed).length;
         const failed = results.filter(r => !r.passed).length;
         const total = results.length;
@@ -752,6 +965,7 @@
         getopt,
         parse: getopt,
         getoptLong: getopt,
+        posix,
         compileSpec,
         // Layer 2: Command Router
         CLI: Router,

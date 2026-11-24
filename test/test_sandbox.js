@@ -75,7 +75,7 @@ console.log("   ✔ /help master adventure command directory generated");
 // 7b. Test /aid-getopt (status & overview)
 const r7b = runInput("/aid-getopt");
 assert(r7b.text.includes("AID-Getopt Router & Parser Status"), "Expected Status in /aid-getopt");
-assert(r7b.text.includes("Version:    v1.0.1") || r7b.text.includes("Version:    v1.0.0"), "Expected version in /aid-getopt");
+assert(/Version:\s+v1\.\d+\.\d+/.test(r7b.text), "Expected version in /aid-getopt");
 console.log("   ✔ /aid-getopt status & version overview verified");
 
 // 7c. Test /aid-getopt --diag and alias /aid-getopts -d
@@ -105,7 +105,7 @@ console.log("   ✔ /aid-getopt --diag -m (-memory), -i (-info), and -a (-all) v
 // 8. Test /aid-getopt --test (In-Game Self-Test)
 const r8 = runInput("/aid-getopt --test");
 assert(r8.text.includes("AID-Getopt In-Game Self-Test Suite") || r8.text.includes("GetoptAID In-Game Self-Test Suite"), "Expected self-test header");
-assert(r8.text.includes("ALL 10 TESTS PASSED"), "Expected all tests passed in report");
+assert(r8.text.includes("ALL 11 TESTS PASSED"), "Expected all tests passed in report");
 console.log("   ✔ /aid-getopt --test self-test suite verified");
 
 // 8b. Test AID Do mode formatting: "> You /aid-getopt --test."
