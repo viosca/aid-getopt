@@ -7,7 +7,8 @@ const vm = require("vm");
 const { execSync } = require("child_process");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
-const SRC_PATH = path.join(ROOT_DIR, "src", "aid-getopt.js");
+const ROUTER_PATH = path.join(ROOT_DIR, "src", "router.js");
+const DIST_SRC_PATH = path.join(ROOT_DIR, "src", "aid-getopt.js");
 const OUTPUT_LIB_PATH = path.join(ROOT_DIR, "library-aid-getopt.js");
 const SANDBOX_SCRIPT_PATH = path.join(ROOT_DIR, "examples", "sandbox-script.js");
 const PKG_PATH = path.join(ROOT_DIR, "package.json");
@@ -24,29 +25,89 @@ function getTimestamp() {
     return new Date().toISOString().replace("T", " ").replace(/\..+/, "") + " UTC";
 }
 
+function resolveUngetoptCjsPath() {
+    try {
+        const pkgJsonPath = require.resolve("ungetopt/package.json", { paths: [ROOT_DIR] });
+        return path.join(path.dirname(pkgJsonPath), "dist", "index.cjs");
+    } catch (_) {
+        return path.join(ROOT_DIR, "node_modules", "ungetopt", "dist", "index.cjs");
+    }
+}
+
+function assembleBundledEngine(routerSrc, ungetoptCjs) {
+    const umdHeaderRegex = /\(function\(root, factory\) \{[\s\S]*?\}\)\(typeof globalThis !== "undefined" \? globalThis : this, function\(ungetopt\) \{/;
+    if (!umdHeaderRegex.test(routerSrc)) {
+        throw new Error("Could not locate UMD wrapper header in src/router.js");
+    }
+
+    const indentedCore = ungetoptCjs
+        .trimEnd()
+        .split(/\r?\n/)
+        .map((line) => (line ? "        " + line : ""))
+        .join("\n");
+
+    const bundledHeader = [
+        "(function(root, factory) {",
+        "    const ungetopt = (function() {",
+        "        const module = { exports: {} };",
+        "        const exports = module.exports;",
+        indentedCore,
+        "        return module.exports;",
+        "    })();",
+        "    const api = factory(ungetopt);",
+        "    if (typeof module === \"object\" && module.exports) {",
+        "        module.exports = api;",
+        "    } else {",
+        "        root.AIDGetopt = root.GetoptAID = api;",
+        "    }",
+        "})(typeof globalThis !== \"undefined\" ? globalThis : this, function(ungetopt) {"
+    ].join("\n");
+
+    return routerSrc.replace(umdHeaderRegex, () => bundledHeader);
+}
+
 function main() {
     console.log("==================================================================");
     console.log("  BUILDING AID-Getopt Distribution Artifacts");
     console.log("==================================================================");
 
-    if (!fs.existsSync(SRC_PATH)) {
-        console.error(`Error: Source file not found at ${SRC_PATH}`);
+    if (!fs.existsSync(ROUTER_PATH)) {
+        console.error(`Error: Router source file not found at ${ROUTER_PATH}`);
+        process.exit(1);
+    }
+
+    const ungetoptCjsPath = resolveUngetoptCjsPath();
+    if (!fs.existsSync(ungetoptCjsPath)) {
+        console.error(`Error: ungetopt CJS bundle not found at ${ungetoptCjsPath}. Run 'npm install' first.`);
         process.exit(1);
     }
 
     const pkg = JSON.parse(fs.readFileSync(PKG_PATH, "utf8"));
-    const version = pkg.version || "1.0.0";
+    const version = pkg.version || "1.2.0";
     const gitHash = getGitHash(ROOT_DIR);
     const timestamp = getTimestamp();
 
     console.log(`   Version:    ${version}`);
     console.log(`   Git Commit: ${gitHash}`);
     console.log(`   Build Time: ${timestamp}`);
+    console.log(`   Core:       ${path.relative(ROOT_DIR, ungetoptCjsPath)}`);
 
-    const rawSrc = fs.readFileSync(SRC_PATH, "utf8");
+    const rawRouter = fs.readFileSync(ROUTER_PATH, "utf8");
+    const ungetoptCjs = fs.readFileSync(ungetoptCjsPath, "utf8");
+    const bundledSrc = assembleBundledEngine(rawRouter, ungetoptCjs);
 
-    // Replace dev placeholders with actual build metadata
-    let stamped = rawSrc
+    // 1. Write self-contained src/aid-getopt.js (dev placeholders preserved)
+    try {
+        new vm.Script(bundledSrc);
+        fs.writeFileSync(DIST_SRC_PATH, bundledSrc, "utf8");
+        console.log("   ✔ Wrote self-contained src/aid-getopt.js");
+    } catch (err) {
+        console.error("   ✖ Syntax validation FAILED for src/aid-getopt.js:", err);
+        process.exit(1);
+    }
+
+    // 2. Replace dev placeholders with actual build metadata for distribution bundles
+    const stamped = bundledSrc
         .replace(/const GIT_HASH = "[^"]*";/, `const GIT_HASH = "${gitHash}";`)
         .replace(/const BUILD_TIME = "[^"]*";/, `const BUILD_TIME = "${timestamp}";`);
 
@@ -75,7 +136,6 @@ function main() {
 
     const finalLibraryCode = banner + stamped;
 
-    // Syntax validation
     try {
         new vm.Script(finalLibraryCode);
         console.log("   ✔ Syntax validation passed for library-aid-getopt.js");
@@ -84,19 +144,19 @@ function main() {
         process.exit(1);
     }
 
-    // Write library-aid-getopt.js
     fs.writeFileSync(OUTPUT_LIB_PATH, finalLibraryCode, "utf8");
     const libLines = finalLibraryCode.split("\n").length;
     const libKb = (Buffer.byteLength(finalLibraryCode, "utf8") / 1024).toFixed(1);
     console.log(`   ✔ Wrote library-aid-getopt.js (${libLines.toLocaleString()} lines, ${libKb} KB)`);
 
-    // Update examples/sandbox-script.js embedded engine if it exists
+    // 3. Update examples/sandbox-script.js embedded engine if it exists
     if (fs.existsSync(SANDBOX_SCRIPT_PATH)) {
         let sandboxCode = fs.readFileSync(SANDBOX_SCRIPT_PATH, "utf8");
         const part1Regex = /(\/\/ =+\r?\n\/\/ PART 1: EMBEDDED (?:AID-Getopt|GetoptAID) ENGINE[\s\S]*?\r?\n\/\/ =+\r?\n)[\s\S]*?(\r?\n\/\/ =+\r?\n\/\/ PART 2: COMMAND DEFINITIONS)/;
-        
+
         if (part1Regex.test(sandboxCode)) {
-            sandboxCode = sandboxCode.replace(part1Regex, `$1${stamped}$2`);
+            // Use function replacement to avoid $-substitution hazards in bundled code
+            sandboxCode = sandboxCode.replace(part1Regex, (_, p1, p2) => `${p1}${stamped}${p2}`);
             try {
                 new vm.Script(sandboxCode);
                 fs.writeFileSync(SANDBOX_SCRIPT_PATH, sandboxCode, "utf8");
@@ -145,7 +205,7 @@ function main() {
 // ============================================================================
 
 `;
-        libSandboxCode = libSandboxCode.replace(/^\/\*\*[\s\S]*?\*\/\r?\n\r?\n/, sandboxBanner);
+        libSandboxCode = libSandboxCode.replace(/^\/\*\*[\s\S]*?\*\/\r?\n\r?\n/, () => sandboxBanner);
 
         try {
             new vm.Script(libSandboxCode);

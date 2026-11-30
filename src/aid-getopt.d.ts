@@ -30,7 +30,9 @@ export interface GetoptResult {
     target: string;
     errors: string[];
     output: string;
+    present: string[];
     hasFlag(name: string): boolean;
+    isPresent(name: string): boolean;
 }
 
 export interface CommandDef {
@@ -77,9 +79,10 @@ export interface AIDGetoptModule {
     version: string;
     gitHash: string;
     buildTime: string;
-    info(): { name: string; version: string; gitHash: string; buildTime: string; environment: string };
+    info(): { name: string; version: string; core?: string; gitHash: string; buildTime: string; environment: string };
     diag(): string;
     loadCSCP(): any | null;
+    unwrapCommandInput(input: string): string;
     tokenize(input: string, options?: GetoptOptions): GetoptToken[];
     getopt(input: string | Array<string | GetoptToken>, spec?: GetoptSpec, options?: GetoptOptions): GetoptResult;
     parse(input: string | Array<string | GetoptToken>, spec?: GetoptSpec, options?: GetoptOptions): GetoptResult;
@@ -102,6 +105,7 @@ export const buildTime: AIDGetoptModule["buildTime"];
 export const info: AIDGetoptModule["info"];
 export const diag: AIDGetoptModule["diag"];
 export const loadCSCP: AIDGetoptModule["loadCSCP"];
+export const unwrapCommandInput: AIDGetoptModule["unwrapCommandInput"];
 export const tokenize: AIDGetoptModule["tokenize"];
 export const getopt: AIDGetoptModule["getopt"];
 export const parse: AIDGetoptModule["parse"];

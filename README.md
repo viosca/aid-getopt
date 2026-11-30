@@ -51,7 +51,7 @@ AID-Getopt is split into two independent layers to fit any script design:
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-- **Layer 1 (`AIDGetopt.getopt`)**: For scripts that only need options parsing for a single command or custom input. Does not care about slash prefixes or subcommands.
+- **Layer 1 (`AIDGetopt.getopt`)**: Powered by [`ungetopt`](https://github.com/viosca/ungetopt) (inlined into `src/aid-getopt.js` and `library-aid-getopt.js` at build time so AI Dungeon scripts and git submodules remain 100% zero-dependency single-file artifacts). For scripts that only need options parsing for a single command or custom input.
 - **Layer 2 (`AIDGetopt.cli`)**: For comprehensive scripting suites with multiple slash commands, subcommands, aliases, help generators, and multi-script pipeline passthrough.
 
 ---
