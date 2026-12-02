@@ -105,8 +105,8 @@ console.log("\n--- Part 2: Multi-Slot Cross-VM Discovery & /help Aggregation ---
 
     // Verify Slot 1 created the carrier card with DLL and stamp
     assert(sharedCards.length > 0, "Slot 1 must create carrier card");
-    const carrier = sharedCards.find(c => c.title === "Configure \nSystem Modules");
-    assert(carrier, "Carrier card must be named 'Configure \\nSystem Modules'");
+    const carrier = sharedCards.find(c => c.title === "System Modules [ON]" && c.type === "SysConfig");
+    assert(carrier, "Carrier card must be named 'System Modules [ON]' (type: SysConfig)");
     assert(carrier.keys.includes("\u200D\uFE00\u200D"), "Carrier keys must include Variation-Selector DLL");
 
     // Slot 2: AID-Getopt Sandbox (Slot 2 in pipeline)
@@ -170,8 +170,11 @@ console.log("\n--- Part 2: Multi-Slot Cross-VM Discovery & /help Aggregation ---
 
     // Verify waterfall ordering in CSCP packet
     const cscpPacket = vm.runInContext("loadCSCP().read()", slot2.ctx);
-    assert(cscpPacket.slots[slot2.sandbox.state._aid_slot_uid], "Slot 2 recorded in CSCP slots");
-    assert(cscpPacket.slots[slot3.sandbox.state._aid_slot_uid], "Slot 3 recorded in CSCP slots");
+    const slot2Uid = vm.runInContext("loadCSCP().getSlotUid()", slot2.ctx);
+    const slot3Uid = vm.runInContext("loadCSCP().getSlotUid()", slot3.ctx);
+    assert(slot2Uid && slot3Uid && slot2Uid !== slot3Uid, "Distinct slot UIDs assigned to Slot 2 and Slot 3");
+    assert(cscpPacket.slots[slot2Uid], "Slot 2 recorded in CSCP slots");
+    assert(cscpPacket.slots[slot3Uid], "Slot 3 recorded in CSCP slots");
     console.log("   ✔ Waterfall execution order and slot UIDs verified in CSCP carrier packet");
 }
 
