@@ -522,6 +522,9 @@
         const sayMatch = str.match(/(?:^|\n)(?:>\s*)?(?:[^\n"“]+?)\s*(?:says?|asks?|exclaims?|shouts?),?\s*["“]([\s\S]*?)["”][\s.!?]*$/i);
         if (sayMatch) {
             str = sayMatch[1].trim();
+            if (str.startsWith("/") && (str.match(/"/g) || []).length % 2 === 1) {
+                str += '"';
+            }
         } else {
             // 2. Action prefix unpacking (Do mode: e.g. "> You /cmd", "> Jonathon /cmd", "> [AI...] Author as Jonathon /cmd")
             // When input starts with ">", unwrap the actor prefix (which can be any character name / prompt wrapper before the slash command)

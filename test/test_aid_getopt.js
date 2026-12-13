@@ -379,6 +379,26 @@ console.log("\n--- Part 4: Opt-In POSIX Mode ---");
     assert.deepStrictEqual(rPass.operands, ["-z", "--bogus", "file.txt"]);
 
     console.log("   ✔ Opt-in POSIX mode clustering, attached values, dot paths, and strict flags verified");
+
+    // 4.8 Say-mode merged trailing quote restoration
+    assert.strictEqual(
+        GetoptAID.unwrapCommandInput('> You say, "/ie -think "Elena Vale"'),
+        '/ie -think "Elena Vale"'
+    );
+    assert.strictEqual(
+        GetoptAID.unwrapCommandInput('> You say, "/ec -i "The Iron Crown".'),
+        '/ec -i "The Iron Crown"'
+    );
+    assert.strictEqual(
+        GetoptAID.unwrapCommandInput('> You say, "/ie -think "Elena Vale""'),
+        '/ie -think "Elena Vale"'
+    );
+    const thinkParsed = GetoptAID.getopt(
+        GetoptAID.unwrapCommandInput('> You say, "/ie -think "Elena Vale"').replace(/^\/ie\s+/i, ""),
+        { "think|t": { type: "boolean" } }
+    );
+    assert.strictEqual(thinkParsed.hasFlag("think"), true);
+    assert.strictEqual(thinkParsed.target, "Elena Vale");
 }
 
 console.log("\n==================================================================");

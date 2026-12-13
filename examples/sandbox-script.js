@@ -520,8 +520,8 @@
     "use strict";
 
     const VERSION = "1.2.0";
-    const GIT_HASH = "ca96d11";
-    const BUILD_TIME = "2026-12-02 07:06:30 UTC";
+    const GIT_HASH = "dd078ec";
+    const BUILD_TIME = "2026-12-13 05:57:01 UTC";
 
     /**
      * Unwraps player input across Say, Do, and Story modes in AI Dungeon.
@@ -545,6 +545,9 @@
         const sayMatch = str.match(/(?:^|\n)(?:>\s*)?(?:[^\n"“]+?)\s*(?:says?|asks?|exclaims?|shouts?),?\s*["“]([\s\S]*?)["”][\s.!?]*$/i);
         if (sayMatch) {
             str = sayMatch[1].trim();
+            if (str.startsWith("/") && (str.match(/"/g) || []).length % 2 === 1) {
+                str += '"';
+            }
         } else {
             // 2. Action prefix unpacking (Do mode: e.g. "> You /cmd", "> Jonathon /cmd", "> [AI...] Author as Jonathon /cmd")
             // When input starts with ">", unwrap the actor prefix (which can be any character name / prompt wrapper before the slash command)
