@@ -2,8 +2,8 @@
 //
 //                      AID-Getopt Sandbox Library
 //
-//   Build Generation: 2026-12-13 05:57:01 UTC
-//   Git Commit:       dd078ec
+//   Build Generation: 2026-12-13 06:40:51 UTC
+//   Git Commit:       150c7a1
 //   Repository:       https://github.com/viosca/aid-getopt
 //   License:          MIT (c) Randy Viosca (@Random_Variable)
 //
@@ -534,8 +534,8 @@
     "use strict";
 
     const VERSION = "1.2.0";
-    const GIT_HASH = "dd078ec";
-    const BUILD_TIME = "2026-12-13 05:57:01 UTC";
+    const GIT_HASH = "150c7a1";
+    const BUILD_TIME = "2026-12-13 06:40:51 UTC";
 
     /**
      * Unwraps player input across Say, Do, and Story modes in AI Dungeon.

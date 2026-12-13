@@ -520,8 +520,8 @@
     "use strict";
 
     const VERSION = "1.2.0";
-    const GIT_HASH = "dd078ec";
-    const BUILD_TIME = "2026-12-13 05:57:01 UTC";
+    const GIT_HASH = "150c7a1";
+    const BUILD_TIME = "2026-12-13 06:40:51 UTC";
 
     /**
      * Unwraps player input across Say, Do, and Story modes in AI Dungeon.
