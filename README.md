@@ -248,7 +248,7 @@ console.log(report.formatted);
 ```
 
 ### Local Automated Test Suite
-Run the 100% passing test suite across both Layer 1, Layer 2, and the AID Sandbox:
+Run the 100% passing test suite across both Layer 1, Layer 2, and the AID Sandbox (see **[TEST_RESULTS.md](TEST_RESULTS.md)** for the latest verified summary):
 
 ```bash
 npm test
@@ -307,5 +307,7 @@ Check out the [`examples/`](examples/) folder for a ready-to-play AI Dungeon sce
 ---
 
 ## 📄 License
+
+MIT © Randy Viosca — all source and distribution artifacts are purposefully kept unminified and unobfuscated so anyone can read, inspect, copy, or reuse them freely.
 
 MIT © Randy Viosca ([@Random_Variable](https://github.com/viosca))
